@@ -220,6 +220,11 @@ struct OrbitSchoolHubV2Exam: Decodable, Identifiable, Hashable {
     }
 }
 struct OrbitSchoolExamGradeResult: Decodable, Hashable { let examId: String; let grade: String?; let gradeValue: Double?; let gradedAt: String? }
+extension OrbitSchoolHubV2Exam {
+    /// The server marks an exam "moved" when Schulmanager no longer lists it for its day (moved under a new id, or cancelled). It stays visible, flagged, and is never the "next" exam.
+    var isMovedOrRemoved: Bool { status == "moved" }
+}
+
 struct OrbitSchoolHubV2ExamsResponse: Decodable { let state: String; let freshness: OrbitSchoolHubV2Freshness; let coverage: OrbitSchoolHubV2Coverage?; let from: String; let to: String; let exams: [OrbitSchoolHubV2Exam] }
 struct OrbitSchoolHubV2Project: Decodable, Identifiable, Hashable {
     let id: String
