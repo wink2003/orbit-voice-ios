@@ -355,6 +355,8 @@ private struct SchoolHubV2View: View {
 #endif
     @State private var store = SchoolHubV2Store()
     @State private var tab = 0
+    @State private var gradeExam: OrbitSchoolHubV2Exam?
+    @State private var didScrollToNextExam = false
 
     init(studentLabel: String?, initialSection: SchoolV2Section = .overview) {
         self.studentLabel = studentLabel
@@ -494,6 +496,7 @@ private struct SchoolHubV2View: View {
     }
 
     private var examsView: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
             if let failure = store.examsFailure { ContentUnavailableView { Label("Не вдалося завантажити іспити", systemImage: "exclamationmark.triangle") } description: { Text("Це помилка запиту, а не відсутність іспитів.") } actions: { if failure != .unauthorized && failure != .forbidden { Button("Повторити") { Task { await store.load() } }.buttonStyle(.bordered) } } }
@@ -504,7 +507,12 @@ private struct SchoolHubV2View: View {
                 Text("ТИЖДЕНЬ \(week.week)").font(.system(size: 10, weight: .black, design: .monospaced)).tracking(1.3).foregroundStyle(Routes05Tokens.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
                 ForEach(week.days, id: \.date) { day in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(SchoolHubFormat.long(day.date)).font(.headline.weight(.black)).foregroundStyle(Routes05Tokens.ink)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(SchoolHubFormat.long(day.date)).font(.headline.weight(.black)).foregroundStyle(Routes05Tokens.ink)
+                            if day.date == nextExamDayKey, SchoolHubLogic.isUpcomingExamDay(day.date, todayKey: SchoolHubLogic.dayKey(of: Date())) {
+                                Text("Наступний").font(.caption2.weight(.black)).padding(.horizontal, 7).padding(.vertical, 3).background(Routes05Tokens.mint.opacity(0.6), in: Capsule())
+                            }
+                        }
                         ForEach(day.exams) { exam in examRow(exam) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -512,6 +520,7 @@ private struct SchoolHubV2View: View {
                     .background(Routes05Tokens.surface)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(Routes05Tokens.rule, lineWidth: 1))
                     .padding(.horizontal, 16)
+                    .id(day.date)
                 }
             } }
             if let end = store.examCoverageEnd { Text("Покриття іспитів: до \(SchoolHubFormat.long(end))").font(.caption).foregroundStyle(Routes05Tokens.secondary).padding(.horizontal, 16) }
@@ -519,6 +528,25 @@ private struct SchoolHubV2View: View {
             .padding(.vertical, 8)
         }
         .novaDockAwareScrollContent()
+        .onAppear { scrollToNextExam(proxy) }
+        .onChange(of: store.exams.map(\.id)) { _, _ in scrollToNextExam(proxy) }
+        .onDisappear { didScrollToNextExam = false }
+        }
+        .sheet(item: $gradeExam) { exam in
+            ExamGradeSheet(exam: exam) { grade in try await store.setExamGrade(exam, grade: grade) }
+        }
+    }
+
+    /// The exam day the page opens at: today or the first later one (the latest past one when nothing is ahead).
+    private var nextExamDayKey: String? {
+        SchoolHubLogic.examScrollTarget(dayKeys: store.exams.map(\.dayKey), todayKey: SchoolHubLogic.dayKey(of: Date()))
+    }
+
+    private func scrollToNextExam(_ proxy: ScrollViewProxy) {
+        guard !didScrollToNextExam, !store.exams.isEmpty, let target = nextExamDayKey else { return }
+        didScrollToNextExam = true
+        // Let the lazy list lay out before jumping (same pattern as the chat list).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { proxy.scrollTo(target, anchor: .top) }
     }
 
     private var timetableView: some View {
@@ -584,6 +612,7 @@ private struct SchoolHubV2View: View {
     }
 
     private func examRow(_ exam: OrbitSchoolHubV2Exam) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -600,11 +629,82 @@ private struct SchoolHubV2View: View {
             let details = [exam.room, exam.teacher].compactMap { $0 }.filter { !$0.isEmpty }
             if !details.isEmpty { Text(details.joined(separator: " · ")).font(.subheadline).foregroundStyle(Routes05Tokens.secondary) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+        HStack(spacing: 8) {
+            if let grade = exam.grade {
+                Text("Оцінка \(SchoolExamGrade.display(grade))").font(.caption.weight(.bold)).padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Routes05Tokens.mint.opacity(0.55), in: Capsule())
+                    .accessibilityLabel("Оцінка \(SchoolExamGrade.display(grade))")
+            }
+            Spacer(minLength: 0)
+            Button { gradeExam = exam } label: {
+                Label(exam.grade == nil ? "Додати оцінку" : "Змінити", systemImage: exam.grade == nil ? "plus.circle" : "pencil").font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+            .accessibilityLabel(exam.grade == nil ? "Додати оцінку" : "Змінити оцінку")
+            .orbitRequires(.schoolWrite)
+        }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func reload() { Task { await store.load() } }
+}
+
+/// Parent-entered grade for one exam (German scale). Saving goes through the store, which updates the list in place.
+private struct ExamGradeSheet: View {
+    let exam: OrbitSchoolHubV2Exam
+    let save: (String?) async throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: String
+    @State private var saving = false
+    @State private var errorText: String?
+
+    init(exam: OrbitSchoolHubV2Exam, save: @escaping (String?) async throws -> Void) {
+        self.exam = exam
+        self.save = save
+        _selection = State(initialValue: exam.grade ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(exam.subjectNameUk ?? exam.subject).font(.headline)
+                    Text(SchoolHubFormat.long(exam.dayKey)).foregroundStyle(.secondary)
+                }
+                Section("Оцінка (шкала 1+ … 6)") {
+                    Picker("Оцінка", selection: $selection) {
+                        Text("Без оцінки").tag("")
+                        ForEach(SchoolExamGrade.scale, id: \.self) { grade in Text(SchoolExamGrade.display(grade)).tag(grade) }
+                    }
+                    .pickerStyle(.wheel)
+                }
+                if let errorText { Section { Text(errorText).foregroundStyle(.red) } }
+            }
+            .navigationTitle("Оцінка")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Скасувати") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Зберегти") { Task { await submit() } }.disabled(saving || selection == (exam.grade ?? ""))
+                }
+            }
+            .disabled(saving)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func submit() async {
+        saving = true; errorText = nil
+        do {
+            try await save(selection.isEmpty ? nil : selection)
+            dismiss()
+        } catch {
+            errorText = (error as? LocalizedError)?.errorDescription ?? "Не вдалося зберегти оцінку. Спробуйте ще раз."
+        }
+        saving = false
+    }
 }
 
 private struct SchoolV2StateView: View {
@@ -1194,6 +1294,13 @@ final class SchoolHubV2Store {
     static func failurePhase(for error: Error) -> Phase {
         guard let failure = error as? OrbitHTTPResponseFailure else { return .failed }
         switch failure.status { case 401: return .unauthorized; case 403: return .forbidden; case 503: return .unavailable; default: return .failed }
+    }
+
+    /// Saves (or clears with nil) the grade of an exam and applies the server's answer to the list in place.
+    func setExamGrade(_ exam: OrbitSchoolHubV2Exam, grade: String?) async throws {
+        let result = try await MainProductAPI.shared.setSchoolExamGrade(examId: exam.id, grade: grade)
+        guard let index = exams.firstIndex(where: { $0.id == exam.id }) else { return }
+        exams[index] = exams[index].withGrade(result.grade, value: result.gradeValue, at: result.gradedAt)
     }
 
     private func fetchExams() async throws -> (exams: [OrbitSchoolHubV2Exam], to: String, states: [String]) {
