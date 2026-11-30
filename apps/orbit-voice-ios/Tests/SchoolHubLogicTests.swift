@@ -799,6 +799,9 @@ struct SchoolHubLogicTests {
         let regraded = exams.exams[0].withGrade("3-", value: 3.3, at: "2026-12-01T08:00:00.000Z")
         precondition(regraded.grade == "3-" && regraded.gradeValue == 3.3 && regraded.id == "e1" && regraded.subject == exams.exams[0].subject && regraded.dayKey == exams.exams[0].dayKey, "applying a grade keeps the exam")
         precondition(regraded.withGrade(nil, value: nil, at: nil).grade == nil, "clearing a grade")
+        let movedJSON = Data(String(data: examJSON, encoding: .utf8)!.replacingOccurrences(of: "\"status\":null", with: "\"status\":\"moved\"").utf8)
+        let movedExam = try! decoder.decode(OrbitSchoolHubV2ExamsResponse.self, from: movedJSON).exams[0]
+        precondition(movedExam.isMovedOrRemoved && !exams.exams[0].isMovedOrRemoved, "status moved is flagged, a normal exam is not")
         let gradeResult = try! decoder.decode(OrbitSchoolExamGradeResult.self, from: Data("{\"examId\":\"e1\",\"grade\":null,\"gradeValue\":null,\"gradedAt\":null}".utf8))
         precondition(gradeResult.examId == "e1" && gradeResult.grade == nil)
 

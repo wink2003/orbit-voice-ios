@@ -539,7 +539,7 @@ private struct SchoolHubV2View: View {
 
     /// The exam day the page opens at: today or the first later one (the latest past one when nothing is ahead).
     private var nextExamDayKey: String? {
-        SchoolHubLogic.examScrollTarget(dayKeys: store.exams.map(\.dayKey), todayKey: SchoolHubLogic.dayKey(of: Date()))
+        SchoolHubLogic.examScrollTarget(dayKeys: store.exams.filter { !$0.isMovedOrRemoved }.map(\.dayKey), todayKey: SchoolHubLogic.dayKey(of: Date()))
     }
 
     private func scrollToNextExam(_ proxy: ScrollViewProxy) {
@@ -625,6 +625,10 @@ private struct SchoolHubV2View: View {
                 if let type = exam.typeName, !type.isEmpty {
                     Text(type).font(.caption.weight(.bold)).padding(.horizontal, 8).padding(.vertical, 4).background(Routes05Tokens.lilac.opacity(0.55), in: Capsule())
                 }
+                if exam.isMovedOrRemoved {
+                    Text("Перенесено або скасовано").font(.caption.weight(.bold)).padding(.horizontal, 8).padding(.vertical, 4).background(Color.orange.opacity(0.28), in: Capsule())
+                        .accessibilityLabel("Іспит більше не в Schulmanager: перенесено або скасовано")
+                }
             }
             let details = [exam.room, exam.teacher].compactMap { $0 }.filter { !$0.isEmpty }
             if !details.isEmpty { Text(details.joined(separator: " · ")).font(.subheadline).foregroundStyle(Routes05Tokens.secondary) }
@@ -637,12 +641,12 @@ private struct SchoolHubV2View: View {
                     .accessibilityLabel("Оцінка \(SchoolExamGrade.display(grade))")
             }
             Spacer(minLength: 0)
-            Button { gradeExam = exam } label: {
+            if !(exam.isMovedOrRemoved && exam.grade == nil) { Button { gradeExam = exam } label: {
                 Label(exam.grade == nil ? "Додати оцінку" : "Змінити", systemImage: exam.grade == nil ? "plus.circle" : "pencil").font(.caption.weight(.semibold))
             }
             .buttonStyle(.bordered).controlSize(.small)
             .accessibilityLabel(exam.grade == nil ? "Додати оцінку" : "Змінити оцінку")
-            .orbitRequires(.schoolWrite)
+            .orbitRequires(.schoolWrite) }
         }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
