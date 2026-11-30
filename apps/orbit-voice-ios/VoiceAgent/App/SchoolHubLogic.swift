@@ -1035,6 +1035,22 @@ nonisolated enum SchoolHubLogic {
         }
     }
 
+    /// The exam day the list should open at: the first day that is today or later; when every exam is already past, the latest one (so the page never opens empty).
+    /// Unparseable day keys are ignored. Pure: callers pass the day keys and today's school-day key.
+    static func examScrollTarget(dayKeys: [String], todayKey: String) -> String? {
+        let valid = dayKeys.filter { date(fromDayKey: $0) != nil }
+        guard !valid.isEmpty else { return nil }
+        let upcoming = valid.filter { !schoolDayPrecedes($0, todayKey) }
+        let pick: (String, String) -> Bool = { schoolDayPrecedes($0, $1) }
+        if let next = upcoming.min(by: pick) { return next }
+        return valid.max(by: pick)
+    }
+
+    /// True when the exam day is today or later (the "next" marker only applies to these).
+    static func isUpcomingExamDay(_ dayKey: String, todayKey: String) -> Bool {
+        date(fromDayKey: dayKey) != nil && !schoolDayPrecedes(dayKey, todayKey)
+    }
+
     static func timetableGridHeight(rowHeights: [CGFloat], headerHeight: CGFloat = 40, rowSpacing: CGFloat = 6) -> CGFloat {
         headerHeight + rowHeights.reduce(0) { $0 + $1 + rowSpacing }
     }
@@ -1754,5 +1770,30 @@ extension SchoolHubLogic {
     /// After a failed re-read of family actions: keep showing the last confirmed list unless the server gave a definite refusal.
     static func keepsLastActionList(after failure: SchoolActionsCapability, loadedOnce: Bool) -> Bool {
         loadedOnce && (failure == .networkFailure || failure == .serverFailure)
+    }
+}
+
+
+/// German school grades as entered by a parent: 16 values, numeric value = a third per plus/minus (the server stores the same mapping).
+nonisolated enum SchoolExamGrade {
+    static let scale: [String] = ["1+", "1", "1-", "2+", "2", "2-", "3+", "3", "3-", "4+", "4", "4-", "5+", "5", "5-", "6"]
+
+    static func isValid(_ grade: String) -> Bool { scale.contains(grade) }
+
+    /// "2+" -> 1.7, "2" -> 2.0, "2-" -> 2.3, "1+" -> 0.7; nil for anything outside the scale.
+    static func value(_ grade: String) -> Double? {
+        guard isValid(grade), let first = grade.first, let base = Double(String(first)) else { return nil }
+        let shift: Double = grade.hasSuffix("+") ? -0.3 : grade.hasSuffix("-") ? 0.3 : 0
+        return ((base + shift) * 10).rounded() / 10
+    }
+
+    /// Typographic minus for display ("2−"); the stored value keeps the ASCII hyphen.
+    static func display(_ grade: String) -> String { grade.replacingOccurrences(of: "-", with: "\u{2212}") }
+
+    /// Mean of the valid grades, rounded to two decimals; nil when there is nothing valid to average.
+    static func average(_ grades: [String]) -> Double? {
+        let values = grades.compactMap(value)
+        guard !values.isEmpty else { return nil }
+        return ((values.reduce(0, +) / Double(values.count)) * 100).rounded() / 100
     }
 }

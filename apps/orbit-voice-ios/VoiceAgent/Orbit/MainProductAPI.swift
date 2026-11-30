@@ -174,11 +174,15 @@ struct OrbitSchoolHubV2Exam: Decodable, Identifiable, Hashable {
     let source: String?
     let sourceFingerprint: String?
     let observedAt: Date?
+    /// Parent-entered grade (German scale "1+".."6"); nil until a parent adds one. Stored by the server, so it follows the exam across devices.
+    var grade: String? = nil
+    var gradeValue: Double? = nil
+    var gradedAt: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, subject, subjectNameUk = "subject_name_uk", dayKey, lessonStart, lessonEnd, startsAt, room, teacher, group, groupName,
              startClassHourNumber, typeName, typeColor, typeVisibleForStudents, comment, status,
-             source, sourceFingerprint, observedAt
+             source, sourceFingerprint, observedAt, grade, gradeValue, gradedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -203,8 +207,19 @@ struct OrbitSchoolHubV2Exam: Decodable, Identifiable, Hashable {
         source = try container.decodeIfPresent(String.self, forKey: .source)
         sourceFingerprint = try container.decodeIfPresent(String.self, forKey: .sourceFingerprint)
         observedAt = try container.decodeIfPresent(Date.self, forKey: .observedAt)
+        grade = try container.decodeIfPresent(String.self, forKey: .grade)
+        gradeValue = try container.decodeIfPresent(Double.self, forKey: .gradeValue)
+        gradedAt = try container.decodeIfPresent(String.self, forKey: .gradedAt)
+    }
+
+    /// The same exam with the saved grade applied (nil clears it).
+    func withGrade(_ grade: String?, value: Double?, at gradedAt: String?) -> OrbitSchoolHubV2Exam {
+        var copy = self
+        copy.grade = grade; copy.gradeValue = value; copy.gradedAt = gradedAt
+        return copy
     }
 }
+struct OrbitSchoolExamGradeResult: Decodable, Hashable { let examId: String; let grade: String?; let gradeValue: Double?; let gradedAt: String? }
 struct OrbitSchoolHubV2ExamsResponse: Decodable { let state: String; let freshness: OrbitSchoolHubV2Freshness; let coverage: OrbitSchoolHubV2Coverage?; let from: String; let to: String; let exams: [OrbitSchoolHubV2Exam] }
 struct OrbitSchoolHubV2Project: Decodable, Identifiable, Hashable {
     let id: String
@@ -872,6 +887,11 @@ final class MainProductAPI {
     func schoolExams(from: String, to: String) async throws -> OrbitSchoolHubV2ExamsResponse {
         try await request(path: schoolV2Path("/api/school/exams", start: from, end: to), cachePolicy: .reloadIgnoringLocalCacheData, preserveHTTPStatus: true)
     }
+    /// Sets (or, with nil, clears) the parent-entered grade of an exam. Parents only; the server validates the German scale.
+    func setSchoolExamGrade(examId: String, grade: String?) async throws -> OrbitSchoolExamGradeResult {
+        let body = try JSONSerialization.data(withJSONObject: ["grade": grade.map { $0 as Any } ?? NSNull()])
+        return try await request(path: "/api/school/exams/\(examId)/grade", method: "PUT", body: body)
+    }
     func schoolTimetable(from: String, to: String) async throws -> OrbitSchoolHubV2TimetableResponse {
         try await request(path: schoolV2Path("/api/school/timetable", start: from, end: to), cachePolicy: .reloadIgnoringLocalCacheData, preserveHTTPStatus: true)
     }
@@ -1289,6 +1309,9 @@ final class MainProductAPI {
         case "invalid_credentials": "Не вдалося увійти в iCloud. Перевірте Apple ID та пароль для програми."
         case "network_error", "service_unavailable": "Не вдалося підключитися до iCloud. Спробуйте ще раз."
         case "principal_discovery_failed", "calendar_home_discovery_failed", "collection_discovery_failed", "invalid_response", "unsupported_redirect": "Не вдалося отримати список календарів iCloud."
+        case "invalid_exam_grade", "invalid_exam_grade_request": "Некоректна оцінка. Оберіть значення зі шкали 1+ … 6."
+        case "school_exam_grade_parent_required": "Оцінку може вносити лише батько чи мати."
+        case "school_exam_not_found": "Цього іспиту вже немає в розкладі. Оновіть список."
         case "child_profile_read_only": OrbitPermissionCopy.readOnlyProfile
         case "proposal_target_not_found", "proposal_target_not_correctable", "proposal_target_not_current": "Цей факт зараз не можна виправити пропозицією."
         case "proposal_value_invalid", "proposal_value_not_storable": "Перевірте текст: він має бути коротким і без паролів чи кодів."

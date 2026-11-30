@@ -771,6 +771,37 @@ struct SchoolHubLogicTests {
         precondition(columnDiary.entries.first(where: { $0.assignmentText.contains("Lesen") })?.lessonDate == "2026-11-16")
         precondition(columnDiary.entries.first(where: { $0.assignmentText.contains("Vokabeln") })?.lessonDate == "2026-11-17")
 
+        // Exams page opens at the next exam: today or later, the latest past one when nothing is ahead; unparseable keys ignored; order of input irrelevant.
+        precondition(SchoolHubLogic.examScrollTarget(dayKeys: ["2026-10-20", "2026-11-05", "2026-12-01", "2026-11-30"], todayKey: "2026-11-30") == "2026-11-30", "an exam today is the next exam")
+        precondition(SchoolHubLogic.examScrollTarget(dayKeys: ["2026-12-15", "2026-12-01", "2026-10-20"], todayKey: "2026-11-30") == "2026-12-01", "first upcoming, not the first or the last in the list")
+        precondition(SchoolHubLogic.examScrollTarget(dayKeys: ["2026-10-20", "2026-11-05"], todayKey: "2026-11-30") == "2026-11-05", "all past: the latest one, never an empty page")
+        precondition(SchoolHubLogic.examScrollTarget(dayKeys: ["garbage", "2026-13-40", "2027-01-10"], todayKey: "2026-11-30") == "2027-01-10", "invalid keys are ignored")
+        precondition(SchoolHubLogic.examScrollTarget(dayKeys: ["garbage"], todayKey: "2026-11-30") == nil && SchoolHubLogic.examScrollTarget(dayKeys: [], todayKey: "2026-11-30") == nil)
+        precondition(SchoolHubLogic.examScrollTarget(dayKeys: ["2026-12-31", "2027-01-02"], todayKey: "2026-12-31") == "2026-12-31", "year boundary")
+        precondition(SchoolHubLogic.isUpcomingExamDay("2026-11-30", todayKey: "2026-11-30") && SchoolHubLogic.isUpcomingExamDay("2026-12-01", todayKey: "2026-11-30"))
+        precondition(!SchoolHubLogic.isUpcomingExamDay("2026-11-29", todayKey: "2026-11-30") && !SchoolHubLogic.isUpcomingExamDay("bad", todayKey: "2026-11-30"))
+
+        // German grades: 16 values, a third per plus/minus, display with a typographic minus, mean of the valid ones only.
+        precondition(SchoolExamGrade.scale.count == 16 && SchoolExamGrade.scale.first == "1+" && SchoolExamGrade.scale.last == "6")
+        precondition(SchoolExamGrade.value("2+") == 1.7 && SchoolExamGrade.value("2") == 2.0 && SchoolExamGrade.value("2-") == 2.3 && SchoolExamGrade.value("1+") == 0.7 && SchoolExamGrade.value("6") == 6.0 && SchoolExamGrade.value("5-") == 5.3)
+        for bad in ["", "7", "0", "2++", "A", "2,3", " 2"] { precondition(SchoolExamGrade.value(bad) == nil && !SchoolExamGrade.isValid(bad), "bad grade \(bad)") }
+        precondition(SchoolExamGrade.scale.compactMap(SchoolExamGrade.value) == SchoolExamGrade.scale.compactMap(SchoolExamGrade.value).sorted(), "scale runs best to worst")
+        precondition(SchoolExamGrade.display("2-") == "2\u{2212}" && SchoolExamGrade.display("3+") == "3+")
+        precondition(SchoolExamGrade.average(["2", "3"]) == 2.5 && SchoolExamGrade.average(["1", "x", "2-"]) == 1.65 && SchoolExamGrade.average([]) == nil && SchoolExamGrade.average(["x"]) == nil)
+
+        // Grade fields decode from the exams API (null/absent -> nil) and can be applied or cleared on a copy.
+        let gradedJSON = Data(String(data: examJSON, encoding: .utf8)!.replacingOccurrences(of: "\"id\":\"e1\"", with: "\"id\":\"e1\",\"grade\":\"2+\",\"gradeValue\":1.7,\"gradedAt\":\"2026-11-30T09:00:00.000Z\"").utf8)
+        let graded = try! decoder.decode(OrbitSchoolHubV2ExamsResponse.self, from: gradedJSON).exams[0]
+        precondition(graded.grade == "2+" && graded.gradeValue == 1.7 && graded.gradedAt == "2026-11-30T09:00:00.000Z", "grade decodes")
+        precondition(exams.exams[0].grade == nil && exams.exams[0].gradeValue == nil && exams.exams[0].gradedAt == nil, "an exam without a grade decodes as before")
+        let nulled = Data(String(data: examJSON, encoding: .utf8)!.replacingOccurrences(of: "\"id\":\"e1\"", with: "\"id\":\"e1\",\"grade\":null,\"gradeValue\":null,\"gradedAt\":null").utf8)
+        precondition(try! decoder.decode(OrbitSchoolHubV2ExamsResponse.self, from: nulled).exams[0].grade == nil, "explicit nulls decode")
+        let regraded = exams.exams[0].withGrade("3-", value: 3.3, at: "2026-12-01T08:00:00.000Z")
+        precondition(regraded.grade == "3-" && regraded.gradeValue == 3.3 && regraded.id == "e1" && regraded.subject == exams.exams[0].subject && regraded.dayKey == exams.exams[0].dayKey, "applying a grade keeps the exam")
+        precondition(regraded.withGrade(nil, value: nil, at: nil).grade == nil, "clearing a grade")
+        let gradeResult = try! decoder.decode(OrbitSchoolExamGradeResult.self, from: Data("{\"examId\":\"e1\",\"grade\":null,\"gradeValue\":null,\"gradedAt\":null}".utf8))
+        precondition(gradeResult.examId == "e1" && gradeResult.grade == nil)
+
         print("school hub logic tests passed")
     }
 }
