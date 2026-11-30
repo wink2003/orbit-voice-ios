@@ -1797,8 +1797,3 @@ nonisolated enum SchoolExamGrade {
         return ((values.reduce(0, +) / Double(values.count)) * 100).rounded() / 100
     }
 }
-
-extension OrbitSchoolHubV2Exam {
-    /// The server marks an exam "moved" when Schulmanager no longer lists it for its day (moved under a new id, or cancelled). It stays visible, flagged, and is never the "next" exam.
-    var isMovedOrRemoved: Bool { status == "moved" }
-}
