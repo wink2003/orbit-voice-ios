@@ -24,8 +24,6 @@ struct SyncSchoolRemindersIntent: AppIntent {
 struct OrbitMainShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: SyncSchoolRemindersIntent(), phrases: ["Sync School reminders in \(.applicationName)"], shortTitle: "Школа ↔ Нагадування", systemImageName: "arrow.triangle.2.circlepath")
-        AppShortcut(intent: StartOrbitIntent(), phrases: ["Start \(.applicationName)", "Talk to \(.applicationName)"], shortTitle: "Start Orbit", systemImageName: "waveform.circle.fill")
-        AppShortcut(intent: StartOrbitHandsFreeIntent(), phrases: ["Start hands-free \(.applicationName)"], shortTitle: "Start Orbit Hands-Free", systemImageName: "arrow.uturn.backward.circle.fill")
-        AppShortcut(intent: EndOrbitIntent(), phrases: ["Stop \(.applicationName)", "End \(.applicationName)"], shortTitle: "Stop Orbit", systemImageName: "phone.down.fill")
+        AppShortcut(intent: MainOrbitHandsFreeIntent(), phrases: ["Main \(.applicationName) hands-free"], shortTitle: "Main Orbit Hands-Free", systemImageName: "arrow.uturn.backward.circle.fill")
     }
 }
