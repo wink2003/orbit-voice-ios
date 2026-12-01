@@ -225,6 +225,7 @@ extension OrbitSchoolHubV2Exam {
     var isMovedOrRemoved: Bool { status == "moved" }
 }
 
+struct OrbitSchoolRefreshResponse: Decodable { let ok: Bool?; let bindings: Int?; let windows: Int?; let synced: Int?; let skipped: Int?; let failed: Int? }
 struct OrbitSchoolHubV2ExamsResponse: Decodable { let state: String; let freshness: OrbitSchoolHubV2Freshness; let coverage: OrbitSchoolHubV2Coverage?; let from: String; let to: String; let exams: [OrbitSchoolHubV2Exam] }
 struct OrbitSchoolHubV2Project: Decodable, Identifiable, Hashable {
     let id: String
@@ -889,6 +890,11 @@ final class MainProductAPI {
     func schoolOverview(start: String? = nil, end: String? = nil) async throws -> OrbitSchoolHubV2OverviewResponse {
         try await request(path: schoolV2Path("/api/school/overview", start: start, end: end), cachePolicy: .reloadIgnoringLocalCacheData, preserveHTTPStatus: true)
     }
+    /// Pull-to-refresh on the School screen: asks the server to sync the current week and the next three now (409 while a sync runs; callers show what is stored).
+    func refreshSchoolHub() async throws -> OrbitSchoolRefreshResponse {
+        try await request(path: "/api/school/refresh", method: "POST")
+    }
+
     func schoolExams(from: String, to: String) async throws -> OrbitSchoolHubV2ExamsResponse {
         try await request(path: schoolV2Path("/api/school/exams", start: from, end: to), cachePolicy: .reloadIgnoringLocalCacheData, preserveHTTPStatus: true)
     }
