@@ -10,6 +10,19 @@ final class SchoolHubStore {
 
     var itemsPhase: Phase = .idle
     var calendarPhase: Phase = .idle
+    /// Pull-to-refresh status under the School home grid (same meaning as SchoolHubV2Store.refreshStatus).
+    var refreshStatus: String?
+    func refreshFromProvider() async {
+        refreshStatus = "Оновлення: надсилаю запит…"
+        do {
+            let response = try await MainProductAPI.shared.refreshSchoolHub()
+            refreshStatus = "Оновлення: відповідь сервера OK (синхронізовано \(response.synced ?? 0), пропущено \(response.skipped ?? 0), помилок \(response.failed ?? 0))"
+        } catch let error as OrbitHTTPResponseFailure {
+            refreshStatus = "Оновлення: помилка HTTP \(error.status) \(error.code ?? "")"
+        } catch {
+            refreshStatus = "Оновлення: помилка \(String(describing: error).prefix(160))"
+        }
+    }
     var items: [OrbitSchoolItem] = []
     var events: [OrbitSchulmanagerCalendarEvent] = []
     var canonicalTasks: [OrbitSchoolTask] = []
@@ -1622,6 +1635,9 @@ private struct SchoolCommandCenter: View {
                     LazyVStack(alignment: .leading, spacing: 16) {
                 Routes05Mast(section: "school") { open(.search) }
                 routesHeader
+                if let refreshStatus = store.refreshStatus {
+                    Text(refreshStatus).font(.caption2.monospaced()).foregroundStyle(.secondary).padding(.horizontal, 16)
+                }
                 if store.itemsPhase == .failed || store.calendarPhase == .failed || store.tasksPhase == .failed { availabilityNotice }
                 routesGrid
                 routesAttention
@@ -1642,7 +1658,7 @@ private struct SchoolCommandCenter: View {
         }
         .background(Routes05Tokens.canvas.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable { await store.load() }
+        .refreshable { await store.refreshFromProvider(); await store.load() }
     }
 
     private var routesHeader: some View {
