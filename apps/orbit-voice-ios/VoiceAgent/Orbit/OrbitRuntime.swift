@@ -61,6 +61,15 @@ final class OrbitRuntime: NSObject {
         session.room.add(delegate: diagnostics)
     }
 
+    /// Queues the voice start for an App Intent: perform() returns first (Task.yield), so Siri and the Shortcut keep audio ownership.
+    @MainActor
+    func requestStartFromAppIntent() {
+        Task { @MainActor in
+            await Task.yield()
+            await startVoiceSession()
+        }
+    }
+
     /// Releases Main Orbit's LiveKit audio ownership after a normal stop.
     /// LiveKit ends the active session first; disabling the engine afterwards
     /// prevents idle Chat/Family/Settings use from retaining an audio session.
