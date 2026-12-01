@@ -10,6 +10,19 @@ final class SchoolHubStore {
 
     var itemsPhase: Phase = .idle
     var calendarPhase: Phase = .idle
+    /// Pull-to-refresh status under the School home grid (same meaning as SchoolHubV2Store.refreshStatus).
+    var refreshStatus: String?
+    func refreshFromProvider() async {
+        refreshStatus = "Оновлення: надсилаю запит…"
+        do {
+            let response = try await MainProductAPI.shared.refreshSchoolHub()
+            refreshStatus = "Оновлення: відповідь сервера OK (синхронізовано \(response.synced ?? 0), пропущено \(response.skipped ?? 0), помилок \(response.failed ?? 0))"
+        } catch let error as OrbitHTTPResponseFailure {
+            refreshStatus = "Оновлення: помилка HTTP \(error.status) \(error.code ?? "")"
+        } catch {
+            refreshStatus = "Оновлення: помилка \(String(describing: error).prefix(160))"
+        }
+    }
     var items: [OrbitSchoolItem] = []
     var events: [OrbitSchulmanagerCalendarEvent] = []
     var canonicalTasks: [OrbitSchoolTask] = []
