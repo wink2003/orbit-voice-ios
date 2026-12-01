@@ -24,5 +24,6 @@ struct SyncSchoolRemindersIntent: AppIntent {
 struct OrbitMainShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: SyncSchoolRemindersIntent(), phrases: ["Sync School reminders in \(.applicationName)"], shortTitle: "Школа ↔ Нагадування", systemImageName: "arrow.triangle.2.circlepath")
+        AppShortcut(intent: MainOrbitHandsFreeIntent(), phrases: ["Main \(.applicationName) hands-free"], shortTitle: "Main Orbit Hands-Free", systemImageName: "arrow.uturn.backward.circle.fill")
     }
 }
