@@ -400,7 +400,7 @@ private struct SchoolHubV2View: View {
             await store.load()
 #endif
         }
-        .refreshable { await store.load() }
+        .refreshable { await store.refreshFromProvider(); await store.load() }
 #if DEBUG
         .task(id: "exams-\(store.phase)-\(store.exams.count)") {
             guard initialSection == .exams, store.phase == .ready, !store.exams.isEmpty else { return }
@@ -1325,6 +1325,9 @@ final class SchoolHubV2Store {
         }
         return (exams, to, states)
     }
+
+    /// Pull-to-refresh: a server-side sync first (throttled; a failure or 409 just means the stored data is shown).
+    func refreshFromProvider() async { _ = try? await MainProductAPI.shared.refreshSchoolHub() }
 
     func load() async {
         phase = .loading; errorText = nil; timetableFailure = nil; examsFailure = nil; overviewFailure = nil
