@@ -220,7 +220,7 @@ private struct OrbitCalendarLegacyView: View {
             .task { await load() }
             .refreshable { await load() }
             .sheet(isPresented: $showingEditor) {
-                CalendarEventEditor(event: editingEvent) { event in
+                CalendarEventEditor(event: editingEvent, onDelete: { await delete($0) }) { event in
                     await save(event)
                 }
             }
@@ -345,9 +345,10 @@ private struct OrbitCalendarLegacyView: View {
         } catch let caught { error = caught }
         if event == nil { await load() }
     }
-    private func delete(_ event: OrbitCalendarEvent) async {
-        do { try await MainProductAPI.shared.deleteCalendarEvent(event); events.removeAll { $0.id == event.id } }
-        catch let caught { error = caught }
+    @discardableResult
+    private func delete(_ event: OrbitCalendarEvent) async -> Bool {
+        do { try await MainProductAPI.shared.deleteCalendarEvent(event); events.removeAll { $0.id == event.id }; return true }
+        catch let caught { error = caught; return false }
     }
     private func replace(_ event: OrbitCalendarEvent) { if let index = events.firstIndex(where: { $0.id == event.id }) { events[index] = event } else { events.append(event) } }
 }
@@ -356,6 +357,9 @@ struct CalendarEventEditor: View {
     @Environment(\.dismiss) private var dismiss
     let existing: OrbitCalendarEvent?
     let onSave: (OrbitCalendarEvent?) async -> Void
+    /// Deletes an existing family (orbit_family) event. Returns false when the server refused; the editor then stays open.
+    let onDelete: ((OrbitCalendarEvent) async -> Bool)?
+    @State private var confirmDelete = false
     @State private var title = ""
     @State private var notes = ""
     @State private var location = ""
@@ -372,8 +376,9 @@ struct CalendarEventEditor: View {
     // One key per open editor: a repeated tap on "Зберегти" cannot create a second event in iCloud.
     @State private var idempotencyKey = "ios:" + UUID().uuidString
 
-    init(event: OrbitCalendarEvent?, initialDate: Date? = nil, onSave: @escaping (OrbitCalendarEvent?) async -> Void) {
+    init(event: OrbitCalendarEvent?, initialDate: Date? = nil, onDelete: ((OrbitCalendarEvent) async -> Bool)? = nil, onSave: @escaping (OrbitCalendarEvent?) async -> Void) {
         existing = event
+        self.onDelete = onDelete
         self.onSave = onSave
         let defaultStart = Date().addingTimeInterval(3600)
         if let initialDate {
@@ -423,7 +428,20 @@ struct CalendarEventEditor: View {
                 if let message {
                     Section { Text(message).font(.footnote).foregroundStyle(.red) }
                 }
+                if let existing, existing.sourceType == "orbit_family", onDelete != nil {
+                    Section {
+                        Button(role: .destructive) { confirmDelete = true } label: {
+                            Label("Видалити подію", systemImage: "trash")
+                        }
+                        .disabled(saving)
+                        .orbitRequires(.calendarWrite)
+                    }
+                }
             }
+            .confirmationDialog("Видалити подію?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Видалити", role: .destructive) { Task { await deleteEvent() } }
+                Button("Скасувати", role: .cancel) {}
+            } message: { Text("Подію буде приховано з родинного календаря.") }
             .navigationTitle(existing == nil ? "Нова подія" : "Редагувати")
             .environment(\.locale, Locale(identifier: "uk_UA"))
             .toolbar {
@@ -444,6 +462,13 @@ struct CalendarEventEditor: View {
         }
         targetsLoaded = true
     }
+    private func deleteEvent() async {
+        guard let existing, let onDelete else { return }
+        saving = true; defer { saving = false }
+        message = nil
+        if await onDelete(existing) { dismiss() } else { message = "Не вдалося видалити подію. Спробуйте ще раз." }
+    }
+
     private func save() async {
         saving = true; defer { saving = false }
         message = nil
