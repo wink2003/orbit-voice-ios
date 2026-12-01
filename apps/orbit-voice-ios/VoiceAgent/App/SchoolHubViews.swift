@@ -677,6 +677,7 @@ private struct ExamGradeSheet: View {
                     Text(exam.subjectNameUk ?? exam.subject).font(.headline)
                     Text(SchoolHubFormat.long(exam.dayKey)).foregroundStyle(.secondary)
                 }
+                if let errorText { Section { Text(errorText).foregroundStyle(.red) } }
                 Section("Оцінка (шкала 1+ … 6)") {
                     Picker("Оцінка", selection: $selection) {
                         Text("Без оцінки").tag("")
@@ -684,7 +685,6 @@ private struct ExamGradeSheet: View {
                     }
                     .pickerStyle(.wheel)
                 }
-                if let errorText { Section { Text(errorText).foregroundStyle(.red) } }
             }
             .navigationTitle("Оцінка")
             .navigationBarTitleDisplayMode(.inline)
