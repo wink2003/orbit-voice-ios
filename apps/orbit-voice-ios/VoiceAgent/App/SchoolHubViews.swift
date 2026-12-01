@@ -2446,6 +2446,7 @@ struct SchoolTaskDetailView: View {
     @State private var showPlanSheet = false
     @State private var pendingStatusChange: SchoolTaskStatusConfirmation?
     @State private var history: [OrbitSchoolActionHistoryEntry] = []
+    @State private var pendingFamilyDelete = false
 
     private var currentTask: SchoolHubTask { store.hubTasks.first { $0.id == task.id } ?? task }
     private var taskIsCompleted: Bool { currentTask.status == "completed" }
@@ -2461,6 +2462,13 @@ struct SchoolTaskDetailView: View {
         return "\(name) · \(formatter.string(from: date))"
     }
     private var dueKey: String? { SchoolHubLogic.dayKey(for: task.schoolDeadlineAt, allDay: task.schoolDeadlineAllDay) }
+    /// Owner removes a family task by hand (copies made from School items). Removal is final on the server.
+    private func deleteFamilyTask() async {
+        guard let id = currentTask.actionID, !id.isEmpty else { return }
+        updating = true; defer { updating = false }
+        do { try await MainProductAPI.shared.deleteSchoolFamilyTask(id: id); dismiss() }
+        catch { self.error = "Не вдалося видалити справу. Перевірте з’єднання й повторіть." }
+    }
     private func loadHistory() async {
         guard let id = currentTask.actionID, !id.isEmpty else { history = []; return }
         if let result = try? await MainProductAPI.shared.schoolActionHistory(entityId: id) { history = result.history.sorted { $0.createdAt > $1.createdAt } }
@@ -2601,6 +2609,14 @@ struct SchoolTaskDetailView: View {
                 if store.actionCapability.canMutate {
                     SchoolTaskInlinePreparation(store: store, task: task)
                 } else { detailCard { Label(store.actionCapability.message, systemImage: "lock.slash").foregroundStyle(.secondary) } }
+                if currentTask.kind == "family", let actionID = currentTask.actionID, !actionID.isEmpty {
+                    Button(role: .destructive) { pendingFamilyDelete = true } label: { Label("Видалити справу", systemImage: "trash").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered).disabled(updating)
+                        .confirmationDialog("Видалити справу?", isPresented: $pendingFamilyDelete, titleVisibility: .visible) {
+                            Button("Видалити", role: .destructive) { Task { await deleteFamilyTask() } }
+                            Button("Скасувати", role: .cancel) {}
+                        } message: { Text("Сімейну справу буде видалено назавжди. Лист у Schulmanager не змінюється.") }
+                }
                 if !history.isEmpty {
                     detailCard {
                         Text("ІСТОРІЯ ЗМІН").font(.caption.weight(.black).monospaced())

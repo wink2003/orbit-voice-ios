@@ -923,6 +923,11 @@ final class MainProductAPI {
         struct Response: Decodable { let task: OrbitSchoolActionTask }
         return try await request(path: "/api/school/actions/tasks/\(id)", method: "PATCH", body: try encoder.encode(Payload(title: title, description: description, planningDate: planningDate, revision: revision)), as: Response.self).task
     }
+    /// Owner deletes a family task by hand; the server refuses anything that is not a family task of this profile.
+    func deleteSchoolFamilyTask(id: String) async throws {
+        struct Deleted: Decodable { let id: String?; let status: String? }
+        _ = try await request(path: "/api/school/actions/tasks/\(id)", method: "DELETE", body: nil) as Deleted
+    }
     func completeSchoolActionTask(id: String) async throws -> OrbitSchoolActionTask { try await changeSchoolActionTask(path: "/api/school/actions/tasks/\(id)/complete") }
     func reopenSchoolActionTask(id: String) async throws -> OrbitSchoolActionTask { try await changeSchoolActionTask(path: "/api/school/actions/tasks/\(id)/reopen") }
     func completeSourceSchoolTask(itemId: String, taskKey: String) async throws -> OrbitSchoolActionTask { try await changeSchoolActionTask(path: "/api/school/actions/tasks/source/complete", body: ["sourceItemId": itemId, "sourceTaskKey": taskKey]) }
