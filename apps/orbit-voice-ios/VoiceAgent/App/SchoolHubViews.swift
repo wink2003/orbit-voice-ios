@@ -1622,6 +1622,9 @@ private struct SchoolCommandCenter: View {
                     LazyVStack(alignment: .leading, spacing: 16) {
                 Routes05Mast(section: "school") { open(.search) }
                 routesHeader
+                if let refreshStatus = store.refreshStatus {
+                    Text(refreshStatus).font(.caption2.monospaced()).foregroundStyle(.secondary).padding(.horizontal, 16)
+                }
                 if store.itemsPhase == .failed || store.calendarPhase == .failed || store.tasksPhase == .failed { availabilityNotice }
                 routesGrid
                 routesAttention
@@ -1642,7 +1645,7 @@ private struct SchoolCommandCenter: View {
         }
         .background(Routes05Tokens.canvas.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable { await store.load() }
+        .refreshable { await store.refreshFromProvider(); await store.load() }
     }
 
     private var routesHeader: some View {
