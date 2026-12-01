@@ -427,6 +427,9 @@ private struct SchoolHubV2View: View {
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 16).padding(.vertical, 10)
+            if let refreshStatus = store.refreshStatus {
+                Text(refreshStatus).font(.caption2.monospaced()).foregroundStyle(.secondary).padding(.horizontal, 16)
+            }
             if let freshness = store.freshness {
                 HStack(spacing: 6) {
                     let state = tab == 2 ? store.timetableCoverageState : store.coverageState
@@ -1327,7 +1330,19 @@ final class SchoolHubV2Store {
     }
 
     /// Pull-to-refresh: a server-side sync first (throttled; a failure or 409 just means the stored data is shown).
-    func refreshFromProvider() async { _ = try? await MainProductAPI.shared.refreshSchoolHub() }
+    /// Shown under the freshness line so a pull-to-refresh can be diagnosed without device logs.
+    var refreshStatus: String?
+    func refreshFromProvider() async {
+        refreshStatus = "Оновлення: надсилаю запит…"
+        do {
+            let response = try await MainProductAPI.shared.refreshSchoolHub()
+            refreshStatus = "Оновлення: відповідь сервера OK (синхронізовано \(response.synced ?? 0), пропущено \(response.skipped ?? 0), помилок \(response.failed ?? 0))"
+        } catch let error as OrbitHTTPResponseFailure {
+            refreshStatus = "Оновлення: помилка HTTP \(error.status) \(error.code ?? "")"
+        } catch {
+            refreshStatus = "Оновлення: помилка \(String(describing: error).prefix(160))"
+        }
+    }
 
     func load() async {
         phase = .loading; errorText = nil; timetableFailure = nil; examsFailure = nil; overviewFailure = nil
