@@ -2467,7 +2467,7 @@ struct SchoolTaskDetailView: View {
         guard let id = currentTask.actionID, !id.isEmpty else { return }
         updating = true; defer { updating = false }
         do { try await MainProductAPI.shared.deleteSchoolFamilyTask(id: id); dismiss() }
-        catch { self.error = "Не вдалося видалити справу. Перевірте з’єднання й повторіть." }
+        catch { self.error = "Не вдалося видалити справу: \(String(describing: error).prefix(200))" }
     }
     private func loadHistory() async {
         guard let id = currentTask.actionID, !id.isEmpty else { history = []; return }
