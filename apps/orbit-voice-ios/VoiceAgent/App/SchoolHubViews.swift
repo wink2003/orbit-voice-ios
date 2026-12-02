@@ -3309,6 +3309,8 @@ private struct SchoolTaskListView: View {
     @State private var query = ""
     @State private var filter: SchoolTaskFilter = .open
     @State private var showCreate = false
+    /// Exams (Контрольні) for this and the next week come from the same school-exam feed as the Exams page, so they sync and show moves the same way.
+    @State private var examStore = SchoolHubV2Store()
 
     var body: some View {
         let today = SchoolHubLogic.dayKey(of: Date())
@@ -3333,6 +3335,7 @@ private struct SchoolTaskListView: View {
             group("Прострочені", tasks: sections.overdue, overdue: true, today: today)
             group("Цей тиждень", tasks: sections.thisWeek, today: today)
             group("Наступний тиждень", tasks: sections.nextWeek, today: today)
+            upcomingExamsSection
             group("Далі", tasks: sections.later, today: today)
             if store.tasksPhase == .loaded && sections.visibleCount == 0 {
                 emptyState
@@ -3351,7 +3354,39 @@ private struct SchoolTaskListView: View {
         .sheet(isPresented: $showCreate) {
             SchoolFamilyTaskEditorView(store: store)
         }
-        .refreshable { await store.load() }
+        .task { await examStore.load() }
+        .refreshable { await examStore.refreshFromProvider(); await examStore.load(); await store.load() }
+    }
+
+    private var examWindowStart: String { SchoolHubV2Store.currentWeekStart() }
+    private var examWindowEnd: String { SchoolHubLogic.addDays(14, to: examWindowStart) ?? examWindowStart }
+    private var upcomingExams: [OrbitSchoolHubV2Exam] {
+        examStore.exams.filter { $0.dayKey >= examWindowStart && $0.dayKey < examWindowEnd }
+    }
+
+    @ViewBuilder private var upcomingExamsSection: some View {
+        if !upcomingExams.isEmpty {
+            Section {
+                ForEach(upcomingExams) { exam in
+                    NavigationLink { SchoolHubV2View(studentLabel: store.studentNames.first, initialSection: .exams).routes05ContextSurface() } label: {
+                        upcomingExamLabel(exam)
+                    }
+                    .listRowBackground(Routes05Tokens.lilac.opacity(0.35))
+                }
+            } header: { SchoolSectionHeader(title: "Контрольні", count: upcomingExams.count) }
+        }
+    }
+
+    private func upcomingExamLabel(_ exam: OrbitSchoolHubV2Exam) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(exam.subjectNameUk ?? exam.subject).font(.body.weight(.bold))
+                Spacer()
+                if let type = exam.typeName, !type.isEmpty { Text(type).font(.caption.weight(.bold)) }
+            }
+            Text(SchoolHubFormat.long(exam.dayKey)).font(.caption).foregroundStyle(.secondary)
+            if exam.isMovedOrRemoved { Text("Перенесено або скасовано").font(.caption.weight(.bold)).foregroundStyle(.orange) }
+        }
     }
 
     private func count(for filter: SchoolTaskFilter, _ counts: SchoolTaskCounts) -> Int {
