@@ -3309,6 +3309,8 @@ private struct SchoolTaskListView: View {
     @State private var query = ""
     @State private var filter: SchoolTaskFilter = .open
     @State private var showCreate = false
+    /// Exams (Контрольні) for this and the next week come from the same school-exam feed as the Exams page, so they sync and show moves the same way.
+    @State private var examStore = SchoolHubV2Store()
 
     var body: some View {
         let today = SchoolHubLogic.dayKey(of: Date())
@@ -3331,9 +3333,9 @@ private struct SchoolTaskListView: View {
             }
             statusSection
             group("Прострочені", tasks: sections.overdue, overdue: true, today: today)
-            group("Цей тиждень", tasks: sections.thisWeek, today: today)
-            group("Наступний тиждень", tasks: sections.nextWeek, today: today)
-            group("Далі", tasks: sections.later, today: today)
+            weekGroup("Цей тиждень", tasks: sections.thisWeek, exams: examsIn(examWindowStart, nextWeekStart), today: today)
+            weekGroup("Наступний тиждень", tasks: sections.nextWeek, exams: examsIn(nextWeekStart, examWindowEnd), today: today)
+            weekGroup("Далі", tasks: sections.later, exams: examsFrom(examWindowEnd), today: today)
             if store.tasksPhase == .loaded && sections.visibleCount == 0 {
                 emptyState
             }
@@ -3351,7 +3353,46 @@ private struct SchoolTaskListView: View {
         .sheet(isPresented: $showCreate) {
             SchoolFamilyTaskEditorView(store: store)
         }
-        .refreshable { await store.load() }
+        .task { await examStore.load() }
+        .refreshable { await examStore.refreshFromProvider(); await examStore.load(); await store.load() }
+    }
+
+    private var examWindowStart: String { SchoolHubV2Store.currentWeekStart() }
+    private var nextWeekStart: String { SchoolHubLogic.addDays(7, to: examWindowStart) ?? examWindowStart }
+    private var examWindowEnd: String { SchoolHubLogic.addDays(14, to: examWindowStart) ?? examWindowStart }
+    /// Exams are tasks in their week group: this week, next week, later (Далі). Ordered by date.
+    private func examsIn(_ from: String, _ to: String) -> [OrbitSchoolHubV2Exam] {
+        examStore.exams.filter { $0.dayKey >= from && $0.dayKey < to }.sorted { $0.dayKey < $1.dayKey }
+    }
+    private func examsFrom(_ from: String) -> [OrbitSchoolHubV2Exam] {
+        examStore.exams.filter { $0.dayKey >= from }.sorted { $0.dayKey < $1.dayKey }
+    }
+
+    /// A week group of the task list: its tasks plus its exams, the exams in their own color.
+    @ViewBuilder private func weekGroup(_ title: String, tasks: [SchoolHubTask], exams: [OrbitSchoolHubV2Exam], today: String) -> some View {
+        if !tasks.isEmpty || !exams.isEmpty {
+            Section {
+                ForEach(exams) { exam in
+                    NavigationLink { SchoolHubV2View(studentLabel: store.studentNames.first, initialSection: .exams).routes05ContextSurface() } label: {
+                        upcomingExamLabel(exam)
+                    }
+                    .listRowBackground(Routes05Tokens.lilac.opacity(0.35))
+                }
+                ForEach(tasks) { SchoolTaskRow(store: store, task: $0, today: today) }
+            } header: { SchoolSectionHeader(title: title, count: tasks.count + exams.count) }
+        }
+    }
+
+    private func upcomingExamLabel(_ exam: OrbitSchoolHubV2Exam) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(exam.subjectNameUk ?? exam.subject).font(.body.weight(.bold))
+                Spacer()
+                if let type = exam.typeName, !type.isEmpty { Text(type).font(.caption.weight(.bold)) }
+            }
+            Text(SchoolHubFormat.long(exam.dayKey)).font(.caption).foregroundStyle(.secondary)
+            if exam.isMovedOrRemoved { Text("Перенесено або скасовано").font(.caption.weight(.bold)).foregroundStyle(.orange) }
+        }
     }
 
     private func count(for filter: SchoolTaskFilter, _ counts: SchoolTaskCounts) -> Int {
