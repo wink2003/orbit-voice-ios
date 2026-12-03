@@ -3333,10 +3333,9 @@ private struct SchoolTaskListView: View {
             }
             statusSection
             group("Прострочені", tasks: sections.overdue, overdue: true, today: today)
-            group("Цей тиждень", tasks: sections.thisWeek, today: today)
-            group("Наступний тиждень", tasks: sections.nextWeek, today: today)
-            upcomingExamsSection
-            group("Далі", tasks: sections.later, today: today)
+            weekGroup("Цей тиждень", tasks: sections.thisWeek, exams: examsIn(examWindowStart, nextWeekStart), today: today)
+            weekGroup("Наступний тиждень", tasks: sections.nextWeek, exams: examsIn(nextWeekStart, examWindowEnd), today: today)
+            weekGroup("Далі", tasks: sections.later, exams: examsFrom(examWindowEnd), today: today)
             if store.tasksPhase == .loaded && sections.visibleCount == 0 {
                 emptyState
             }
@@ -3359,21 +3358,28 @@ private struct SchoolTaskListView: View {
     }
 
     private var examWindowStart: String { SchoolHubV2Store.currentWeekStart() }
+    private var nextWeekStart: String { SchoolHubLogic.addDays(7, to: examWindowStart) ?? examWindowStart }
     private var examWindowEnd: String { SchoolHubLogic.addDays(14, to: examWindowStart) ?? examWindowStart }
-    private var upcomingExams: [OrbitSchoolHubV2Exam] {
-        examStore.exams.filter { $0.dayKey >= examWindowStart && $0.dayKey < examWindowEnd }
+    /// Exams are tasks in their week group: this week, next week, later (Далі). Ordered by date.
+    private func examsIn(_ from: String, _ to: String) -> [OrbitSchoolHubV2Exam] {
+        examStore.exams.filter { $0.dayKey >= from && $0.dayKey < to }.sorted { $0.dayKey < $1.dayKey }
+    }
+    private func examsFrom(_ from: String) -> [OrbitSchoolHubV2Exam] {
+        examStore.exams.filter { $0.dayKey >= from }.sorted { $0.dayKey < $1.dayKey }
     }
 
-    @ViewBuilder private var upcomingExamsSection: some View {
-        if !upcomingExams.isEmpty {
+    /// A week group of the task list: its tasks plus its exams, the exams in their own color.
+    @ViewBuilder private func weekGroup(_ title: String, tasks: [SchoolHubTask], exams: [OrbitSchoolHubV2Exam], today: String) -> some View {
+        if !tasks.isEmpty || !exams.isEmpty {
             Section {
-                ForEach(upcomingExams) { exam in
+                ForEach(exams) { exam in
                     NavigationLink { SchoolHubV2View(studentLabel: store.studentNames.first, initialSection: .exams).routes05ContextSurface() } label: {
                         upcomingExamLabel(exam)
                     }
                     .listRowBackground(Routes05Tokens.lilac.opacity(0.35))
                 }
-            } header: { SchoolSectionHeader(title: "Контрольні", count: upcomingExams.count) }
+                ForEach(tasks) { SchoolTaskRow(store: store, task: $0, today: today) }
+            } header: { SchoolSectionHeader(title: title, count: tasks.count + exams.count) }
         }
     }
 
