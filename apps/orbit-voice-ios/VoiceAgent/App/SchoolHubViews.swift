@@ -15,7 +15,7 @@ final class SchoolHubStore {
     func refreshFromProvider() async {
         refreshStatus = "Оновлення: надсилаю запит…"
         do {
-            let response = try await MainProductAPI.shared.refreshSchoolHub()
+            let response = try await withSchoolRefreshTimeout { try await MainProductAPI.shared.refreshSchoolHub() }
             refreshStatus = "Оновлення: відповідь сервера OK (синхронізовано \(response.synced ?? 0), пропущено \(response.skipped ?? 0), помилок \(response.failed ?? 0))"
         } catch let error as OrbitHTTPResponseFailure {
             refreshStatus = "Оновлення: помилка HTTP \(error.status) \(error.code ?? "")"
@@ -1348,7 +1348,7 @@ final class SchoolHubV2Store {
     func refreshFromProvider() async {
         refreshStatus = "Оновлення: надсилаю запит…"
         do {
-            let response = try await MainProductAPI.shared.refreshSchoolHub()
+            let response = try await withSchoolRefreshTimeout { try await MainProductAPI.shared.refreshSchoolHub() }
             refreshStatus = "Оновлення: відповідь сервера OK (синхронізовано \(response.synced ?? 0), пропущено \(response.skipped ?? 0), помилок \(response.failed ?? 0))"
         } catch let error as OrbitHTTPResponseFailure {
             refreshStatus = "Оновлення: помилка HTTP \(error.status) \(error.code ?? "")"
@@ -4327,3 +4327,22 @@ private struct Routes05SchoolTimetableProductionView: View {
         }
     }
 }
+
+/// The sync request can hang on the server side. A hung refresh must not keep the pull-to-refresh spinner (and the list's data reload behind it) forever.
+func withSchoolRefreshTimeout<T: Sendable>(seconds: Double = 20, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask { try await operation() }
+        group.addTask {
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            throw SchoolRefreshTimeoutError()
+        }
+        defer { group.cancelAll() }
+        guard let result = try await group.next() else { throw SchoolRefreshTimeoutError() }
+        return result
+    }
+}
+
+struct SchoolRefreshTimeoutError: Error, LocalizedError {
+    var errorDescription: String? { "Сервер не відповів за 20 с" }
+}
+
