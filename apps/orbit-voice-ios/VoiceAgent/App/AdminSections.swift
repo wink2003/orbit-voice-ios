@@ -146,11 +146,13 @@ struct AdminStoragePage: View {
     let items: [AdminAttention]
     var body: some View {
         AdminPage(title: "Сховище") {
-            if let disk = store.overview?.disks.first {
-                AdminCard(title: "Диск \(disk.mount)", icon: "internaldrive", level: AdminSection.storage.level(items)) {
-                    AdminRow("Використано", "\(AdminHealthLogic.bytes(disk.usedBytes)) із \(AdminHealthLogic.bytes(disk.totalBytes)) (\(AdminHealthLogic.percent(disk.usedPercent)))")
-                    AdminRow("Вільно", AdminHealthLogic.bytes(disk.availableBytes))
-                    ProgressView(value: min(max(disk.usedPercent, 0), 100), total: 100).tint(disk.usedPercent > 85 ? .red : .indigo)
+            if let disks = store.overview?.disks, !disks.isEmpty {
+                ForEach(disks, id: \.mount) { disk in
+                    AdminCard(title: "Диск \(disk.mount)", icon: "internaldrive", level: AdminSection.storage.level(items)) {
+                        AdminRow("Використано", "\(AdminHealthLogic.bytes(disk.usedBytes)) із \(AdminHealthLogic.bytes(disk.totalBytes)) (\(AdminHealthLogic.percent(disk.usedPercent)))")
+                        AdminRow("Вільно", AdminHealthLogic.bytes(disk.availableBytes))
+                        ProgressView(value: min(max(disk.usedPercent, 0), 100), total: 100).tint(disk.usedPercent > 85 ? .red : .indigo)
+                    }
                 }
                 NavigationLink { ServerOverviewDetailView(section: .disk) } label: {
                     AdminNavLabel(icon: "chart.pie", title: "Розбивка сховища та очищення кешу").adminCard()
