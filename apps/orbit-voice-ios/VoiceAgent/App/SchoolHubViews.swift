@@ -397,7 +397,7 @@ private struct SchoolHubV2View: View {
             case .unauthorized: SchoolV2StateView(title: "Потрібна авторизація", message: "Активуйте цей iPhone для перегляду шкільних даних.", icon: "lock", retry: nil)
             case .forbidden: SchoolV2StateView(title: "Доступ обмежено", message: "Цей профіль не має доступу до шкільного простору.", icon: "hand.raised", retry: nil)
             case .unavailable: SchoolV2StateView(title: "Школа тимчасово недоступна", message: "Спробуйте ще раз пізніше. Синхронізація з провайдером із цього екрана не запускається.", icon: "cloud.slash", retry: reload)
-            case .failed: SchoolV2StateView(title: "Не вдалося завантажити", message: "Перевірте з’єднання й повторіть спробу.", icon: "exclamationmark.triangle", retry: reload)
+            case .failed: SchoolV2StateView(title: "Не вдалося завантажити", message: "Перевірте з’єднання й повторіть спробу." + (store.errorText.map { " (\($0))" } ?? ""), icon: "exclamationmark.triangle", retry: reload)
             case .notSynced: content
             case .stale: content
             case .empty: content
@@ -414,6 +414,21 @@ private struct SchoolHubV2View: View {
 #endif
         }
         .refreshable { await store.refreshFromProvider(); await store.load() }
+        // Watchdog: a load that never finishes, or one that was cancelled and left the screen idle, must not leave an endless spinner.
+        .task(id: store.phase) {
+            switch store.phase {
+            case .loading:
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if !Task.isCancelled { store.markLoadTimedOut() }
+            case .idle:
+                guard store.idleRetries < 2 else { store.markLoadTimedOut(); return }
+                store.idleRetries += 1
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if !Task.isCancelled, store.phase == .idle { await store.load() }
+            default:
+                break
+            }
+        }
 #if DEBUG
         .task(id: "exams-\(store.phase)-\(store.exams.count)") {
             guard initialSection == .exams, store.phase == .ready, !store.exams.isEmpty else { return }
@@ -1404,12 +1419,21 @@ final class SchoolHubV2Store {
             }
             if states.isEmpty { coverageState = "UNAVAILABLE" }
         }
+        idleRetries = 0
         switch coverageState {
         case "NOT_SYNCED": phase = .notSynced
         case "STALE": phase = .stale
         case "READY_EMPTY": phase = .empty
         default: phase = .ready
         }
+    }
+
+    /// Used by the screen watchdog: turns a stuck spinner into the failed state with a retry button.
+    var idleRetries = 0
+    func markLoadTimedOut() {
+        guard phase == .loading || phase == .idle else { return }
+        errorText = "час очікування вичерпано"
+        phase = .failed
     }
 
     func shiftWeek(_ days: Int) { weekStart = SchoolHubLogic.addDays(days, to: weekStart) ?? weekStart }
