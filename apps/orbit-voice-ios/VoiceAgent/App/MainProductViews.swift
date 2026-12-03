@@ -457,8 +457,10 @@ struct CalendarEventEditor: View {
         if let response = try? await MainProductAPI.shared.calendarTargets() {
             targets = response.targets
             inviteOptions = response.inviteOptions ?? []
-            // Adults keep the Orbit calendar as the default (today's behaviour); a child only has their own calendar.
-            targetId = response.targets.contains(where: { $0.id == "orbit_local" }) ? "orbit_local" : (response.targets.first?.id ?? "orbit_local")
+            // Family events default to the iCloud "Family" calendar; a child with only the internal target keeps it.
+            let picked = OrbitCalendarTargetPicker.choose(response.targets)
+            targets = picked.targets
+            targetId = picked.defaultId
         }
         targetsLoaded = true
     }
@@ -617,6 +619,16 @@ struct OrbitInviteSection: View {
 }
 
 /// Calendar choice (Orbit family calendar or an iCloud calendar from the server list) and, for iCloud, whom to invite. Reused inside forms.
+/// Family events go to the iCloud "Family" calendar. The internal "Сімейний Orbit" target is no longer offered when an iCloud calendar exists (owner decision 2026-12-01).
+enum OrbitCalendarTargetPicker {
+    static func choose(_ all: [OrbitCalendarTarget]) -> (targets: [OrbitCalendarTarget], defaultId: String) {
+        let icloud = all.filter { $0.id != "orbit_local" }
+        guard !icloud.isEmpty else { return (all, all.first { $0.id == "orbit_local" }?.id ?? all.first?.id ?? "orbit_local") }
+        let family = icloud.first { $0.name.caseInsensitiveCompare("Family") == .orderedSame }
+        return (icloud, (family ?? icloud[0]).id)
+    }
+}
+
 struct CalendarChoiceSections: View {
     @Binding var targetId: String
     @Binding var invitees: Set<String>
@@ -645,7 +657,9 @@ struct CalendarChoiceSections: View {
         if let response = try? await MainProductAPI.shared.calendarTargets() {
             targets = response.targets
             inviteOptions = response.inviteOptions ?? []
-            targetId = response.targets.contains(where: { $0.id == "orbit_local" }) ? "orbit_local" : (response.targets.first?.id ?? "orbit_local")
+            let picked = OrbitCalendarTargetPicker.choose(response.targets)
+            targets = picked.targets
+            targetId = picked.defaultId
         }
         loaded = true
     }
