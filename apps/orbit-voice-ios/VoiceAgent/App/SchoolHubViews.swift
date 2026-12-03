@@ -3353,7 +3353,14 @@ private struct SchoolTaskListView: View {
         .sheet(isPresented: $showCreate) {
             SchoolFamilyTaskEditorView(store: store)
         }
-        .task { await examStore.load() }
+        .task {
+            await examStore.load()
+            // The list can appear before the session is ready: load() then returns without data. Try once more shortly after.
+            if examStore.exams.isEmpty {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                await examStore.load()
+            }
+        }
         .refreshable { await examStore.refreshFromProvider(); await examStore.load(); await store.load() }
     }
 
