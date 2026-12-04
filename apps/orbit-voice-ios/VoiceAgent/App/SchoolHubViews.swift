@@ -4034,7 +4034,16 @@ private struct Routes05SchoolTasksProductionView: View {
     }
 
     @ViewBuilder private func taskGroupView(_ title: String, tasks: [SchoolHubTask], completedCount: Int? = nil, exams: [OrbitSchoolHubV2Exam] = []) -> some View {
-        if !tasks.isEmpty || !exams.isEmpty { VStack(alignment: .leading, spacing: 0) {
+        if !tasks.isEmpty {
+            weekGroupContent(title, tasks: tasks, completedCount: completedCount, exams: exams)
+        } else if !exams.isEmpty {
+            weekGroupContent(title, tasks: tasks, completedCount: completedCount, exams: exams)
+        }
+    }
+
+    /// A week group: its exams (own color) first, then its tasks.
+    private func weekGroupContent(_ title: String, tasks: [SchoolHubTask], completedCount: Int?, exams: [OrbitSchoolHubV2Exam]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.system(.title3, design: .rounded).weight(.black))
                 Spacer(minLength: 8)
@@ -4050,7 +4059,7 @@ private struct Routes05SchoolTasksProductionView: View {
                 Routes05TaskRow(task: task, store: store, onStatus: { pendingTask = task }, onCalendar: { calendarTask = task })
                 Rectangle().fill(Routes05Tokens.rule).frame(height: 1)
             }
-        }.padding(.horizontal, 16).padding(.top, 16) }
+        }.padding(.horizontal, 16).padding(.top, 16)
     }
 
     @ViewBuilder private func laterTaskGroup(openTasks: [SchoolHubTask], completedTasks: [SchoolHubTask]) -> some View {
