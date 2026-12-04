@@ -408,9 +408,9 @@ private struct SchoolHubV2View: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: store.weekStart) {
 #if DEBUG
-            if debugFixture == nil { await store.load() }
+            if debugFixture == nil { store.startLoad() }
 #else
-            await store.load()
+            store.startLoad()
 #endif
         }
         .refreshable { await store.refreshFromProvider(); await store.load() }
@@ -1412,10 +1412,17 @@ final class SchoolHubV2Store {
         }
     }
 
-    /// A cancelled load (SwiftUI cancels a task when the screen redraws) must not leave the spinner on screen.
-    /// No automatic restart here: the failed state shows the reason and a Retry button.
+    /// Loads run in a task the store owns, so a SwiftUI redraw (which cancels a view's .task) no longer cancels them.
+    /// A load that is still cancelled keeps data it already has; otherwise it shows the failed state with Retry.
+    private var loadTask: Task<Void, Never>?
+    func startLoad() {
+        if phase == .loading, loadTask?.isCancelled == false { return }
+        loadTask = Task { await load() }
+    }
+
     func markCancelled() {
         guard phase == .loading || phase == .idle else { return }
+        if overview != nil { phase = .ready; return }
         errorText = "Завантаження перервано. Повторіть."
         phase = .failed
     }
