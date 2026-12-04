@@ -1415,7 +1415,10 @@ final class SchoolHubV2Store {
     /// Loads run in a task the store owns, so a SwiftUI redraw (which cancels a view's .task) no longer cancels them.
     /// A load that is still cancelled keeps data it already has; otherwise it shows the failed state with Retry.
     private var loadTask: Task<Void, Never>?
+    /// Diagnostic: how many times a load was requested through startLoad (shown on the task list).
+    var startCount = 0
     func startLoad() {
+        startCount += 1
         if phase == .loading, loadTask?.isCancelled == false { return }
         loadTask = Task { await load() }
     }
@@ -3346,6 +3349,12 @@ private struct SchoolTaskListView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             }
+            Section {
+                Text("Діагностика іспитів: стан \(examStore.phase), іспитів \(examStore.exams.count), запусків \(examStore.startCount), помилка \(examStore.examsFailure.map { "\($0)" } ?? "-"), текст \(examStore.errorText ?? "-")")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+            .listRowBackground(Color.clear)
             statusSection
             group("Прострочені", tasks: sections.overdue, overdue: true, today: today)
             weekGroup("Цей тиждень", tasks: sections.thisWeek, exams: examsIn(examWindowStart, nextWeekStart), today: today)
