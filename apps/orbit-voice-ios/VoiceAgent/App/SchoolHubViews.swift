@@ -414,21 +414,6 @@ private struct SchoolHubV2View: View {
 #endif
         }
         .refreshable { await store.refreshFromProvider(); await store.load() }
-        // Watchdog: a load that never finishes, or one that was cancelled and left the screen idle, must not leave an endless spinner.
-        .task(id: store.phase) {
-            switch store.phase {
-            case .loading:
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
-                if !Task.isCancelled { store.markLoadTimedOut() }
-            case .idle:
-                guard store.idleRetries < 2 else { store.markLoadTimedOut(); return }
-                store.idleRetries += 1
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                if !Task.isCancelled, store.phase == .idle { await store.load() }
-            default:
-                break
-            }
-        }
 #if DEBUG
         .task(id: "exams-\(store.phase)-\(store.exams.count)") {
             guard initialSection == .exams, store.phase == .ready, !store.exams.isEmpty else { return }
@@ -1384,13 +1369,13 @@ final class SchoolHubV2Store {
         do {
             let response = try await overviewResult
             overview = response.overview; freshness = response.overview.freshness
-        } catch where SchoolHubErrors.isCancellation(error) { if phase == .loading { phase = .idle }; return }
+        } catch where SchoolHubErrors.isCancellation(error) { markCancelled(); return }
         catch { overviewFailure = Self.failurePhase(for: error); overviewError = error; firstError = error }
         do {
             let response = try await examsResult
             exams = SchoolHubLogic.chronologicalExams(Dictionary(grouping: response.exams, by: \.id).compactMap { $0.value.first }, dayKey: { $0.dayKey }, id: { $0.id })
             examCoverageEnd = response.to; states += response.states
-        } catch where SchoolHubErrors.isCancellation(error) { if phase == .loading { phase = .idle }; return }
+        } catch where SchoolHubErrors.isCancellation(error) { markCancelled(); return }
         catch { examsFailure = Self.failurePhase(for: error); examsError = error; firstError = firstError ?? error }
         do {
             let response = try await timetableResult
@@ -1401,7 +1386,7 @@ final class SchoolHubV2Store {
             }
             timetableCoverageState = SchoolHubLogic.timetableCoverageState(response.timetable.coverage?.state, responseState: response.timetable.state, entryCount: timetable.count)
             if let state = response.timetable.coverage?.state { states.append(state) }
-        } catch where SchoolHubErrors.isCancellation(error) { if phase == .loading { phase = .idle }; return }
+        } catch where SchoolHubErrors.isCancellation(error) { markCancelled(); return }
         catch {
             timetableFailure = Self.failurePhase(for: error); timetableError = error; firstError = firstError ?? error
             timetableCoverageState = "UNAVAILABLE"
@@ -1419,7 +1404,6 @@ final class SchoolHubV2Store {
             }
             if states.isEmpty { coverageState = "UNAVAILABLE" }
         }
-        idleRetries = 0
         switch coverageState {
         case "NOT_SYNCED": phase = .notSynced
         case "STALE": phase = .stale
@@ -1428,11 +1412,11 @@ final class SchoolHubV2Store {
         }
     }
 
-    /// Used by the screen watchdog: turns a stuck spinner into the failed state with a retry button.
-    var idleRetries = 0
-    func markLoadTimedOut() {
+    /// A cancelled load (SwiftUI cancels a task when the screen redraws) must not leave the spinner on screen.
+    /// No automatic restart here: the failed state shows the reason and a Retry button.
+    func markCancelled() {
         guard phase == .loading || phase == .idle else { return }
-        errorText = "час очікування вичерпано"
+        errorText = "Завантаження перервано. Повторіть."
         phase = .failed
     }
 
