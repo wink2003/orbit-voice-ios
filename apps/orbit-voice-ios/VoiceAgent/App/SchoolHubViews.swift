@@ -3369,12 +3369,11 @@ private struct SchoolTaskListView: View {
             SchoolFamilyTaskEditorView(store: store)
         }
         .task {
-            await examStore.load()
-            // The list can appear before the session is ready: load() then returns without data. Try once more shortly after.
-            if examStore.exams.isEmpty {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                await examStore.load()
-            }
+            // The store owns the load, so a redraw of this list does not cancel it (see SchoolHubV2Store.startLoad).
+            examStore.startLoad()
+            // The list can appear before the session is ready: a load then returns without data. Try once more shortly after.
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if examStore.exams.isEmpty { examStore.startLoad() }
         }
         .refreshable { await examStore.refreshFromProvider(); await examStore.load(); await store.load() }
     }
