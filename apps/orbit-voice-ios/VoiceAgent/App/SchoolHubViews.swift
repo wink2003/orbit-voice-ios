@@ -3855,6 +3855,8 @@ private struct Routes05SchoolTasksProductionView: View {
     @State private var error: String?
     @State private var laterOpenExpanded = true
     @State private var laterCompletedExpanded = false
+    /// Контрольні (this and next week) come from the same exam feed as the Exams page; the store owns the load.
+    @State private var examStore = SchoolHubV2Store()
 
     private var tasks: [SchoolHubTask] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3884,15 +3886,15 @@ private struct Routes05SchoolTasksProductionView: View {
                     gymnasiumEventsStrip
                     if store.tasksPhase == .loading && !store.tasksLoadedOnce {
                         ProgressView("Завантаження справ…").frame(maxWidth: .infinity, minHeight: 120)
-                    } else if tasks.isEmpty {
+                    } else if tasks.isEmpty && examsThisAndNext.isEmpty {
                         ContentUnavailableView(query.isEmpty ? "Справ не знайдено" : "Нічого не знайдено", systemImage: "checklist", description: Text("Оберіть інший фільтр або оновіть дані."))
                             .padding(.vertical, 24)
                     } else {
                         // Four groups, ascending by the authoritative backend effective date (shared, tested logic).
                         let sections = SchoolHubLogic.taskSections(tasks, filter: .all, today: today, sourceDates: store.sourceDates, now: Date())
                         taskGroupView("Прострочені", tasks: sections.overdue)
-                        taskGroupView("Цей тиждень", tasks: sections.thisWeek, completedCount: sections.thisWeek.filter(SchoolHubLogic.isCompleted).count)
-                        taskGroupView("Наступний тиждень", tasks: sections.nextWeek, completedCount: sections.nextWeek.filter(SchoolHubLogic.isCompleted).count)
+                        taskGroupView("Цей тиждень", tasks: sections.thisWeek, completedCount: sections.thisWeek.filter(SchoolHubLogic.isCompleted).count, exams: examsInThisWeek)
+                        taskGroupView("Наступний тиждень", tasks: sections.nextWeek, completedCount: sections.nextWeek.filter(SchoolHubLogic.isCompleted).count, exams: examsInNextWeek)
                         laterTaskGroup(openTasks: sections.laterOpen, completedTasks: sections.laterCompleted)
                     }
                     Text("Статус справ і дані зі шкільних джерел відображаються окремо. Зміни виконуються лише після перевірки прав та підтвердження.")
@@ -3900,7 +3902,13 @@ private struct Routes05SchoolTasksProductionView: View {
                         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 30)
                 }
             }
-            .refreshable { await store.load() }
+            .refreshable { await store.load(); await examStore.load() }
+            .task {
+                examStore.startLoad()
+                // The screen can appear before the session is ready: a load then returns without data. Try once more shortly after.
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if examStore.exams.isEmpty { examStore.startLoad() }
+            }
         }
         .foregroundStyle(Routes05Tokens.ink)
         .background(Routes05Tokens.canvas.ignoresSafeArea())
@@ -3994,8 +4002,39 @@ private struct Routes05SchoolTasksProductionView: View {
         if !store.actionCapability.canMutate && store.actionCapability != .unknown { Label(store.actionCapability.message, systemImage: "lock").font(.footnote).foregroundStyle(Routes05Tokens.secondary).padding(.horizontal, 16).padding(.bottom, 8) }
     }
 
-    @ViewBuilder private func taskGroupView(_ title: String, tasks: [SchoolHubTask], completedCount: Int? = nil) -> some View {
-        if !tasks.isEmpty { VStack(alignment: .leading, spacing: 0) {
+    private var examWeekStart: String { SchoolHubV2Store.currentWeekStart() }
+    private var examNextWeekStart: String { SchoolHubLogic.addDays(7, to: examWeekStart) ?? examWeekStart }
+    private var examWindowEnd: String { SchoolHubLogic.addDays(14, to: examWeekStart) ?? examWeekStart }
+    private var examsInThisWeek: [OrbitSchoolHubV2Exam] {
+        examStore.exams.filter { $0.dayKey >= examWeekStart && $0.dayKey < examNextWeekStart }.sorted { $0.dayKey < $1.dayKey }
+    }
+    private var examsInNextWeek: [OrbitSchoolHubV2Exam] {
+        examStore.exams.filter { $0.dayKey >= examNextWeekStart && $0.dayKey < examWindowEnd }.sorted { $0.dayKey < $1.dayKey }
+    }
+    private var examsThisAndNext: [OrbitSchoolHubV2Exam] { examsInThisWeek + examsInNextWeek }
+
+    /// An exam row in a week group: the exam's own color, opens the Exams page.
+    @ViewBuilder private func examRow(_ exam: OrbitSchoolHubV2Exam) -> some View {
+        NavigationLink { SchoolHubV2View(studentLabel: store.studentNames.first, initialSection: .exams).routes05ContextSurface() } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(exam.subjectNameUk ?? exam.subject).font(.body.weight(.bold))
+                    Spacer()
+                    if let type = exam.typeName, !type.isEmpty { Text(type).font(.caption.weight(.bold)) }
+                }
+                Text(SchoolHubFormat.long(exam.dayKey)).font(.caption).foregroundStyle(Routes05Tokens.secondary)
+                if exam.isMovedOrRemoved { Text("Перенесено або скасовано").font(.caption.weight(.bold)).foregroundStyle(.orange) }
+            }
+            .padding(.vertical, 10).padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Routes05Tokens.lilac.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        Rectangle().fill(Routes05Tokens.rule).frame(height: 1)
+    }
+
+    @ViewBuilder private func taskGroupView(_ title: String, tasks: [SchoolHubTask], completedCount: Int? = nil, exams: [OrbitSchoolHubV2Exam] = []) -> some View {
+        if !tasks.isEmpty || !exams.isEmpty { VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.system(.title3, design: .rounded).weight(.black))
                 Spacer(minLength: 8)
@@ -4006,6 +4045,7 @@ private struct Routes05SchoolTasksProductionView: View {
                         .accessibilityLabel("Виконано \(completedCount) із \(tasks.count) справ")
                 }
             }.padding(.bottom, 9)
+            ForEach(exams) { examRow($0) }
             ForEach(tasks) { task in
                 Routes05TaskRow(task: task, store: store, onStatus: { pendingTask = task }, onCalendar: { calendarTask = task })
                 Rectangle().fill(Routes05Tokens.rule).frame(height: 1)
