@@ -7,6 +7,8 @@ import Foundation
 //  - both sides changed the same field: Orbit wins, except `done`, where "done" wins (a finished chore must not silently reopen);
 //  - a reminder deleted in iCloud only DETACHES the task (it is never deleted in Orbit and is not recreated);
 //  - fields Orbit cannot edit (a letter task has no editable text) always keep the Orbit value;
+//  - a task that was merged into another one (same obligation from a newer letter) keeps its reminder, re-linked to the remaining task;
+//  - a task that is gone from a COMPLETE Orbit list has its open reminder marked done (never deleted);
 //  - Orbit tasks that are already done are not created as reminders; done reminders without a mapping are not imported.
 
 struct MirrorSnapshot: Codable, Equatable, Hashable {
@@ -60,6 +62,8 @@ enum MirrorAction: Equatable {
     case updateOrbitTask(key: String, title: String?, notes: String?, due: String?, dueChanged: Bool)
     case setOrbitDone(key: String, done: Bool)
     case detach(key: String)
+    case relink(key: String, newKey: String)
+    case retireReminder(key: String, reminderId: String)
 }
 
 enum SchoolRemindersMirrorLogic {
@@ -86,17 +90,48 @@ enum SchoolRemindersMirrorLogic {
         return MirrorSnapshot(title: title, notes: notes, due: due, done: done)
     }
 
-    static func plan(orbit: [MirrorOrbitTask], reminders: [MirrorReminder], state: MirrorState) -> [MirrorAction] {
+    /// `aliases`: key of a task the server merged away → key of the task that now stands for it.
+    /// `listComplete`: the Orbit list was not truncated, so a missing key really means the task is gone.
+    static func plan(orbit: [MirrorOrbitTask], reminders: [MirrorReminder], state: MirrorState,
+                     aliases: [String: String] = [:], listComplete: Bool = false) -> [MirrorAction] {
         var actions: [MirrorAction] = []
         let orbitByKey = Dictionary(orbit.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let reminderById = Dictionary(reminders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let linkedKeys = Set(state.links.map(\.key))
+        var linkedKeys = Set(state.links.map(\.key))
         let linkedReminderIds = Set(state.links.map(\.reminderId))
         let detached = Set(state.detached)
         var creates = 0
 
-        for link in state.links {
-            guard let task = orbitByKey[link.key] else { continue }          // the task left the Orbit window: keep the reminder untouched
+        // Source tasks belong to one account. If none of the linked ones is known any more, this is probably another login
+        // (or an empty answer): then nothing is retired.
+        let sourceLinks = state.links.filter { $0.key.hasPrefix("src:") }
+        let sameAccount = sourceLinks.isEmpty || sourceLinks.contains { orbitByKey[$0.key] != nil || aliases[$0.key] != nil }
+
+        for original in state.links {
+            var link = original
+            if orbitByKey[link.key] == nil, let newKey = aliases[link.key], let target = orbitByKey[newKey] {
+                let reminder = reminderById[link.reminderId]
+                if !linkedKeys.contains(newKey) && !detached.contains(newKey) {
+                    actions.append(.relink(key: link.key, newKey: newKey))
+                    linkedKeys.insert(newKey)
+                    link = MirrorLink(key: newKey, reminderId: link.reminderId, base: link.base)
+                } else if let reminder, !link.base.done {                     // a second reminder for the same obligation
+                    if reminder.snapshot.done {
+                        if !target.snapshot.done { actions.append(.setOrbitDone(key: newKey, done: true)) }
+                    } else {
+                        actions.append(.retireReminder(key: link.key, reminderId: link.reminderId))
+                    }
+                    continue
+                } else {
+                    continue
+                }
+            }
+            guard let task = orbitByKey[link.key] else {                     // the task is gone from Orbit
+                if listComplete, sameAccount, !link.base.done, reminderById[link.reminderId]?.snapshot.done == false {
+                    actions.append(.retireReminder(key: link.key, reminderId: link.reminderId))
+                }
+                continue
+            }
             guard let reminder = reminderById[link.reminderId] else {        // the user deleted the reminder in iCloud
                 actions.append(.detach(key: link.key)); continue
             }

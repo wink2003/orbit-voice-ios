@@ -48,8 +48,27 @@ struct SchoolRemindersMirrorLogicTests {
         let created = L.plan(orbit: [task("n1", snap("Нова")), task("n2", snap("Стара", done: true))], reminders: [rem("x1", snap("Купити")), rem("x2", snap("Зроблено", done: true)), rem("x3", snap("  "))], state: MirrorState())
         check(created == [.createReminder(key: "n1", snapshot: snap("Нова")), .createOrbitTask(reminderId: "x1", snapshot: snap("Купити"))], "creates only open, titled items")
 
-        // a task that left the Orbit window keeps its reminder untouched
-        check(L.plan(orbit: [], reminders: [rem("r1", base)], state: state).isEmpty, "missing Orbit task leaves the reminder alone")
+        // with an incomplete list a missing task keeps its reminder untouched
+        check(L.plan(orbit: [], reminders: [rem("r1", base)], state: state).isEmpty, "incomplete list leaves the reminder alone")
+        // gone from a complete list: the open reminder is marked done; a done one is left as is
+        check(L.plan(orbit: [], reminders: [rem("r1", base)], state: state, listComplete: true) == [.retireReminder(key: "t1", reminderId: "r1")], "vanished task retires its reminder")
+        check(L.plan(orbit: [], reminders: [rem("r1", doneReminder)], state: state, listComplete: true).isEmpty, "done reminder of a vanished task is left alone")
+        check(L.plan(orbit: [], reminders: [], state: state, listComplete: true).isEmpty, "vanished task without reminder is a no-op")
+
+        // another account (no linked source task is known): nothing is retired
+        let oldLink = MirrorLink(key: "src:a:a:k", reminderId: "r3", base: base)
+        let oldState = MirrorState(links: [oldLink], detached: [])
+        check(L.plan(orbit: [], reminders: [rem("r3", base)], state: oldState, listComplete: true).isEmpty, "unknown account retires nothing")
+
+        // merged into another task: the reminder follows it, no duplicate is created
+        let canonical = task("src:b:b:k", base, text: false, due: false)
+        let alias = ["src:a:a:k": "src:b:b:k"]
+        check(L.plan(orbit: [canonical], reminders: [rem("r3", base)], state: oldState, aliases: alias, listComplete: true) == [.relink(key: "src:a:a:k", newKey: "src:b:b:k")], "merged task is re-linked")
+        check(L.plan(orbit: [canonical], reminders: [rem("r3", doneReminder)], state: oldState, aliases: alias) == [.relink(key: "src:a:a:k", newKey: "src:b:b:k"), .setOrbitDone(key: "src:b:b:k", done: true)], "done reminder completes the merged task")
+        // the remaining task already has its own reminder: the old one is closed
+        let twoLinks = MirrorState(links: [oldLink, MirrorLink(key: "src:b:b:k", reminderId: "r4", base: base)], detached: [])
+        check(L.plan(orbit: [canonical], reminders: [rem("r3", base), rem("r4", base)], state: twoLinks, aliases: alias) == [.retireReminder(key: "src:a:a:k", reminderId: "r3")], "duplicate reminder is retired")
+        check(L.plan(orbit: [canonical], reminders: [rem("r3", doneReminder), rem("r4", base)], state: twoLinks, aliases: alias) == [.setOrbitDone(key: "src:b:b:k", done: true)], "done duplicate completes the remaining task")
 
         // create cap
         let many = (0..<100).map { task("k\($0)", snap("T\($0)")) }
