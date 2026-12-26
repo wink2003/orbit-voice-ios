@@ -105,7 +105,12 @@ final class SchoolRemindersMirror: ObservableObject {
         var sourceRefs: [String: (itemId: String, taskKey: String)] = [:]
         var revisions: [String: Int] = [:]
         var familyIds = Set<String>()
+        var aliases: [String: String] = [:]
         for task in letterResponse.tasks {
+            for source in task.sources ?? [] {
+                guard let merged = source.key, merged != task.key else { continue }
+                aliases["src:\(source.itemId):\(merged)"] = "src:\(task.sourceItemId):\(task.key)"
+            }
             let state = states.first { $0.kind == "source" && $0.sourceItemId == task.sourceItemId && $0.sourceTaskKey == task.key }
             let effective = SchoolHubLogic.effectiveDue(dueAt: task.dueAt, allDay: task.allDay, planningDate: state?.planningDate)
             let hub = SchoolHubTask(
@@ -136,7 +141,10 @@ final class SchoolRemindersMirror: ObservableObject {
         let mirrorReminders = reminders.map { MirrorReminder(id: $0.calendarItemIdentifier, snapshot: snapshot(of: $0), hasTime: $0.dueDateComponents?.hour != nil) }
         let byId = Dictionary(reminders.map { ($0.calendarItemIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
         let orbitByKey = Dictionary(orbit.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-        let actionsPlan = SchoolRemindersMirrorLogic.plan(orbit: orbit, reminders: mirrorReminders, state: state)
+        // A missing task counts as gone only when neither list was cut off. The action list returns 100 rows, open ones first.
+        let actionsCut = states.count >= 100 && states.allSatisfy { $0.status != "completed" }
+        let listComplete = letterResponse.truncated != true && letterResponse.complete != false && !actionsCut
+        let actionsPlan = SchoolRemindersMirrorLogic.plan(orbit: orbit, reminders: mirrorReminders, state: state, aliases: aliases, listComplete: listComplete)
 
         var counts = (toReminders: 0, toOrbit: 0)
         var failures = 0
@@ -181,6 +189,16 @@ final class SchoolRemindersMirror: ObservableObject {
                 case let .detach(key):
                     state.links.removeAll { $0.key == key }
                     if !state.detached.contains(key) { state.detached.append(key) }
+                case let .relink(key, newKey):
+                    guard let idx = state.links.firstIndex(where: { $0.key == key }) else { continue }
+                    let old = state.links[idx]
+                    state.links[idx] = MirrorLink(key: newKey, reminderId: old.reminderId, base: old.base)
+                case let .retireReminder(key, reminderId):
+                    guard let reminder = byId[reminderId] else { continue }
+                    reminder.isCompleted = true
+                    try store.save(reminder, commit: false)
+                    state.links.removeAll { $0.key == key }
+                    counts.toReminders += 1
                 }
             } catch { failures += 1 }                                           // one failed item must not stop the rest; it is retried next run
         }
@@ -268,7 +286,7 @@ struct SchoolRemindersMirrorSettingsRow: View {
             default: EmptyView()
             }
         } header: { Text("Нагадування iCloud") } footer: {
-            Text("Справи зі «Школи» дзеркаляться в список «\(SchoolRemindersMirror.listTitle)»: виконання, назва, нотатки й день працюють в обидва боки. Видалення нагадування лише відʼєднує справу, у Orbit вона лишається.")
+            Text("Справи зі «Школи» дзеркаляться в список «\(SchoolRemindersMirror.listTitle)»: виконання, назва, нотатки й день працюють в обидва боки. Видалення нагадування лише відʼєднує справу, у Orbit вона лишається. Якщо справа зникла з Orbit, її нагадування позначається виконаним.")
         }
     }
 }
